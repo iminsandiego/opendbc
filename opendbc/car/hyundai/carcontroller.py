@@ -44,15 +44,23 @@ def get_baseline_safety_cp():
   return CarInterface.get_non_essential_params(ANGLE_SAFETY_BASELINE_MODEL)
 
 
-def compute_torque_reduction_gain(steering_torque, v_ego, lat_active, last_gain):
+# Softer driver override (Kia EV9 tune). Driver logs from 2026-12-16 showed highway overrides of 600-1270
+# driver torque bottoming out at the 0.26-0.30 floor while the wheel moved only 1-8 degrees from the command.
+# Reach the floor sooner and let it go lower. Only the strongest-push end of the curve changes: light
+# hands-on torque (below bp3) keeps the stock ceiling and shelf, so steering strength while cruising is unchanged.
+SOFT_OVERRIDE_FLOOR = ([2, 22], [0.1, 0.2])
+SOFT_OVERRIDE_BP4 = ([2, 22], [350, 450])
+
+
+def compute_torque_reduction_gain(steering_torque, v_ego, lat_active, last_gain, soft_override=False):
   if lat_active:
     ceiling = np.interp(v_ego, [0.5, 1.5], [1.0, 0.85])
     shelf = np.interp(v_ego, [2, 11], [0.45, 0.6])
-    floor = np.interp(v_ego, [2, 22], [0.1, 0.3])
+    floor = np.interp(v_ego, *SOFT_OVERRIDE_FLOOR) if soft_override else np.interp(v_ego, [2, 22], [0.1, 0.3])
     bp1 = np.interp(v_ego, [2, 11], [75, 125])
     bp2 = np.interp(v_ego, [2, 11], [125, 150])
     bp3 = np.interp(v_ego, [2, 11], [175, 275])
-    bp4 = np.interp(v_ego, [2, 22], [400, 700])
+    bp4 = np.interp(v_ego, *SOFT_OVERRIDE_BP4) if soft_override else np.interp(v_ego, [2, 22], [400, 700])
     target = np.interp(abs(steering_torque), [bp1, bp2, bp3, bp4], [ceiling, shelf, shelf, floor])
 
   else:
@@ -164,7 +172,8 @@ class CarController(CarControllerBase, CcncCarController, EsccCarController, Lea
       #   apply_angle = apply_steer_angle_limits_vm(apply_angle or desired_angle, self.apply_angle_last, v_ego_raw, CS.out.steeringAngleDeg, CC.latActive,
       #                                             self.params, self.BASELINE_VM)
 
-      apply_torque = compute_torque_reduction_gain(CS.out.steeringTorque, v_ego_raw, CC.latActive, self.apply_torque_last)
+      apply_torque = compute_torque_reduction_gain(CS.out.steeringTorque, v_ego_raw, CC.latActive, self.apply_torque_last,
+                                                     soft_override=self.CP.carFingerprint == CAR.KIA_EV9)
       apply_steer_req = CC.latActive and apply_torque != 0
 
       # Failsafe if we detected we'd violate safety

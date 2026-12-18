@@ -46,10 +46,12 @@ def get_baseline_safety_cp():
 
 # Softer driver override (Kia EV9 tune). Driver logs from 2026-12-16 showed highway overrides of 600-1270
 # driver torque bottoming out at the 0.26-0.30 floor while the wheel moved only 1-8 degrees from the command.
-# Reach the floor sooner and let it go lower. Only the strongest-push end of the curve changes: light
-# hands-on torque (below bp3) keeps the stock ceiling and shelf, so steering strength while cruising is unchanged.
-SOFT_OVERRIDE_FLOOR = ([2, 22], [0.1, 0.2])
-SOFT_OVERRIDE_BP4 = ([2, 22], [350, 450])
+# v1 (floor 0.1-0.2, bp4 350-450) roughly doubled highway wheel deflection and was "much better".
+# v2: start letting go a little sooner (bp3), reach the floor sooner (bp4) and go lower. Torque below the
+# 175 steeringPressed threshold keeps the stock ceiling and shelf, so hands-resting strength is unchanged.
+SOFT_OVERRIDE_FLOOR = ([2, 22], [0.08, 0.12])
+SOFT_OVERRIDE_BP3 = ([2, 11], [175, 225])
+SOFT_OVERRIDE_BP4 = ([2, 22], [300, 375])
 
 
 def compute_torque_reduction_gain(steering_torque, v_ego, lat_active, last_gain, soft_override=False):
@@ -59,7 +61,7 @@ def compute_torque_reduction_gain(steering_torque, v_ego, lat_active, last_gain,
     floor = np.interp(v_ego, *SOFT_OVERRIDE_FLOOR) if soft_override else np.interp(v_ego, [2, 22], [0.1, 0.3])
     bp1 = np.interp(v_ego, [2, 11], [75, 125])
     bp2 = np.interp(v_ego, [2, 11], [125, 150])
-    bp3 = np.interp(v_ego, [2, 11], [175, 275])
+    bp3 = np.interp(v_ego, *SOFT_OVERRIDE_BP3) if soft_override else np.interp(v_ego, [2, 11], [175, 275])
     bp4 = np.interp(v_ego, *SOFT_OVERRIDE_BP4) if soft_override else np.interp(v_ego, [2, 22], [400, 700])
     target = np.interp(abs(steering_torque), [bp1, bp2, bp3, bp4], [ceiling, shelf, shelf, floor])
 
